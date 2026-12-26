@@ -24,6 +24,8 @@ body { font-family:'Helvetica Neue',Arial,'Hiragino Sans',sans-serif; background
 .done-icon { font-size:64px; margin-bottom:16px; }
 .done-msg { font-size:20px; font-weight:700; color:#333; margin-bottom:8px; }
 .done-sub { font-size:14px; color:#888; line-height:1.6; }
+.fail-box { background:#fff3f3; border:2px solid #e53935; border-radius:12px; padding:14px 12px; margin-bottom:16px; font-size:14px; line-height:1.7; color:#333; }
+.fail-box strong { display:block; font-size:17px; color:#c62828; }
 .hidden { display:none; }
 .loading { display:inline-block; width:20px; height:20px; border:3px solid #fff; border-top-color:transparent; border-radius:50%; animation:spin .8s linear infinite; vertical-align:middle; margin-right:8px; }
 @keyframes spin { to { transform:rotate(360deg); } }
@@ -47,6 +49,10 @@ body { font-family:'Helvetica Neue',Arial,'Hiragino Sans',sans-serif; background
   <div class="msg">
     ご来店ありがとうございます！<br>
     ボタンを押してLINE登録をお願いします。
+  </div>
+  <div class="fail-box hidden" id="fail-box">
+    <strong>⚠️ まだ登録できていません</strong>
+    電波のよい所で、下のボタンをもう一度押してください。
   </div>
   <button class="btn btn-primary" id="register-btn" onclick="doRegister()" disabled>
     LINE登録する
@@ -188,54 +194,64 @@ function toggleBtn() {
   document.getElementById('register-btn').disabled = !(cb && liffReady);
 }
 
+// 2026-12-27 送れなかった時は自動で送り直し、それでもだめなら「まだ登録できていません」と出す
+var SEND_TRIES = 3;        // 送る回数（1回目＋送り直し2回）
+var SEND_WAIT_MS = 10000;  // 1回ごとに返事を待つ時間
+
+function sendOnce(data) {
+  var ctrl = new AbortController(), timer;
+  var limit = new Promise(function(_, reject) {
+    timer = setTimeout(function() { reject(new Error('時間切れ')); ctrl.abort(); }, SEND_WAIT_MS);
+  });
+  var send = fetch(GAS_URL, {
+    method: 'POST',
+    redirect: 'follow',
+    headers: { 'Content-Type': 'text/plain' },
+    body: JSON.stringify(data),
+    signal: ctrl.signal
+  }).then(function(res) {
+    return res.json().then(function(result) { return { code: res.status, result: result }; });
+  });
+  return Promise.race([send, limit]).then(
+    function(r) { clearTimeout(timer); return r; },
+    function(e) { clearTimeout(timer); throw e; }
+  );
+}
+
+function sendWithRetry(data, n) {
+  return sendOnce(data).catch(function(err) {
+    if (n >= SEND_TRIES) throw err;
+    document.getElementById('status').textContent = '電波が弱いようです。もう一度送っています…';
+    return new Promise(function(r) { setTimeout(r, n * 1000); }).then(function() { return sendWithRetry(data, n + 1); });
+  });
+}
+
 function doRegister() {
   var btn = document.getElementById('register-btn');
   btn.disabled = true;
   btn.innerHTML = '<span class="loading"></span>登録中...';
   document.getElementById('status').textContent = '';
+  document.getElementById('fail-box').classList.add('hidden');
 
-  var data = {
+  sendWithRetry({
     action: 'qrRegister',
     lineId: lineProfile.userId,
     displayName: lineProfile.displayName || '',
     qrNum: QR_NUM,
     accessToken: liff.getAccessToken()
-  };
+  }, 1).then(function(r) {
+    if (r.result.success) showDoneView(r.result.isRepeater);
+    else if (r.code >= 500) showNotYet();
+    else showError('まだ登録できていません', r.result.message || '登録に失敗しました');
+  }).catch(showNotYet);
+}
 
-  var done = false;
-
-  var timeout = setTimeout(function() {
-    if (!done) {
-      done = true;
-      showDoneView(false);
-    }
-  }, 15000);
-
-  fetch(GAS_URL, {
-    method: 'POST',
-    redirect: 'follow',
-    headers: { 'Content-Type': 'text/plain' },
-    body: JSON.stringify(data)
-  })
-  .then(function(res) { return res.json(); })
-  .then(function(result) {
-    if (!done) {
-      done = true;
-      clearTimeout(timeout);
-      if (result.success) {
-        showDoneView(result.isRepeater);
-      } else {
-        showError('登録エラー', result.message || '登録に失敗しました');
-      }
-    }
-  })
-  .catch(function(err) {
-    if (!done) {
-      done = true;
-      clearTimeout(timeout);
-      showDoneView(false);
-    }
-  });
+// 登録できなかった時：同じ画面のまま、もう一度押せるようにする
+function showNotYet() {
+  document.getElementById('fail-box').classList.remove('hidden');
+  document.getElementById('status').textContent = '';
+  document.getElementById('register-btn').textContent = 'もう一度登録する';
+  toggleBtn();
 }
 
 function showDoneView(isRepeater) {
