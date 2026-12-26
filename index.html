@@ -102,7 +102,7 @@ body { font-family:'Helvetica Neue',Arial,'Hiragino Sans',sans-serif; background
 // ====================================
 // 設定値（★ここだけ環境に合わせて変更★）
 // ====================================
-var GAS_URL = 'https://gilgamesh-qr-shadow-746577692959.asia-northeast1.run.app/'; // 2026-12-26 新しいサーバー
+var GAS_URL = 'https://script.google.com/macros/s/AKfycbw5FJnuUNxCH7PrPA-Ms35AKMvYNf4sohTbp8e3qMwTZujKQZRR7qL8o9fJf09iwj4j/exec';
 var LIFF_ID = '2009929605-v2242qAw';
 var FRIEND_ADD_URL = 'https://line.me/R/ti/p/@041leetb';
 
@@ -198,8 +198,7 @@ function doRegister() {
     action: 'qrRegister',
     lineId: lineProfile.userId,
     displayName: lineProfile.displayName || '',
-    qrNum: QR_NUM,
-    accessToken: liff.getAccessToken()
+    qrNum: QR_NUM
   };
 
   var done = false;
